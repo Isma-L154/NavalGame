@@ -30,7 +30,16 @@ from naval.rooms.room import Room
 
 
 class RoomStore(Protocol):
-    async def load(self) -> Room | None: ...
+    """Holds the room. A saved room belongs to the store: load it again before changing it."""
+
+    async def load(self) -> Room | None:
+        """The room, to change and then save."""
+        ...
+
+    async def peek(self) -> Room | None:
+        """The room, only to read."""
+        ...
+
     async def save(self, room: Room) -> None: ...
     async def delete(self) -> None: ...
 
@@ -65,6 +74,9 @@ class InMemoryRoomStore:
     async def load(self) -> Room | None:
         return None if self._data is None else room_from_json(self._data)
 
+    async def peek(self) -> Room | None:
+        return await self.load()
+
     async def save(self, room: Room) -> None:
         self._data = room_to_json(room)
 
@@ -98,7 +110,7 @@ class RoomService:
         self._rng = rng
 
     async def create(self, code: str, *, cpu: bool = False) -> bool:
-        if await self._store.load() is not None:
+        if await self.exists():
             return False
         room = Room(code, created_at=self._clock.now())
         if cpu:
@@ -107,23 +119,19 @@ class RoomService:
         return True
 
     async def exists(self) -> bool:
-        return await self._store.load() is not None
+        return await self._store.peek() is not None
 
     async def deadline(self) -> float | None:
-        room = await self._store.load()
+        room = await self._store.peek()
         return None if room is None else room.next_deadline()
 
     async def handle(self, seat: int | None, message: ClientMessage) -> Delivery:
         room: Room | None = None
         delivery = Delivery()
         try:
-            room = await self._store.load()
+            room = await self._load_for(seat)
             if room is None:
                 return Delivery(to_requester=[error_message(RoomClosed.code)], close_requester=True)
-            # Messages arrive in order, so a seated message means "joined" (and its token) arrived.
-            # Saved on its own, so it holds even when the action itself is refused.
-            if seat is not None and room.players[seat] is not None and room.token_delivered(seat):
-                await self._store.save(room)
             self._apply(room, seat, message, delivery)
             self._play_cpu(room, delivery)
             await self._store.save(room)
@@ -175,6 +183,20 @@ class RoomService:
             await self._store.save(room)
             self._broadcast_state(room, delivery)
         return delivery
+
+    async def _load_for(self, seat: int | None) -> Room | None:
+        """The room, once it is recorded that the sender in `seat` has their token.
+
+        Messages arrive in order, so a seated message means "joined" (and its token) arrived.
+        Saved on its own, so it holds even when the action itself is refused.
+        """
+        room = await self._store.load()
+        if room is None or seat is None or room.players[seat] is None:
+            return room
+        if not room.token_delivered(seat):
+            return room
+        await self._store.save(room)
+        return await self._store.load()
 
     def _apply(
         self, room: Room, seat: int | None, message: ClientMessage, delivery: Delivery
