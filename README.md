@@ -91,7 +91,9 @@ The banner draws its table with the site's own stylesheet and board code, so it 
 
 ## Deployment
 
-Every merge to `main` runs CI again, deploys to Cloudflare, waits until production serves the new version and then plays a real game against it as a smoke test.
+Every merge to `main` runs CI again. When `src/`, `public/`, `wrangler.toml` or `pyproject.toml` differ from the commit production serves, or that commit's deployment did not succeed, it then deploys to Cloudflare, waits until production serves the new version and plays a real game against it as a smoke test.
+
+Other changes do not deploy on their own. Pywrangler resolves the runtime packages that `pyproject.toml` does not pin (such as `workers-runtime-sdk`) during the deploy, so a newer release of one ships with the next deploy, or right away (security fixes) with `gh workflow run deploy.yml`.
 
 It needs the `CLOUDFLARE_API_TOKEN` secret and the `CLOUDFLARE_ACCOUNT_ID` variable in the repository's `production` environment. To deploy by hand, only in an emergency: `uv run pywrangler deploy`.
 
