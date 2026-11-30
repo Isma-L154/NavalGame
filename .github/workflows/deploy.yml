@@ -16,9 +16,34 @@ jobs:
   ci:
     uses: ./.github/workflows/ci.yml
 
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    outputs:
+      deploy: ${{ steps.compare.outputs.deploy }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # Compared with what production serves, not with the previous push: a pending run that a
+      # newer one replaced never deployed. In any doubt, deploy.
+      - name: Compare the app with production
+        id: compare
+        run: |
+          served=$(curl -sf --max-time 20 --retry 3 https://naval.cloudils.com/api/health | jq -r .version 2>/dev/null) || true
+          deploy=true
+          if [ "$GITHUB_EVENT_NAME" = push ] && [[ "$served" =~ ^[0-9a-f]{40}$ ]] \
+            && git diff --quiet "$served" "$GITHUB_SHA" -- src public wrangler.toml pyproject.toml; then
+            deploy=false
+          fi
+          echo "production serves ${served:-unknown}, deploy: $deploy"
+          echo "deploy=$deploy" >> "$GITHUB_OUTPUT"
+
   deploy:
     name: deploy
-    needs: ci
+    needs: [ci, changes]
+    if: needs.changes.outputs.deploy == 'true'
     runs-on: ubuntu-latest
     environment:
       name: production

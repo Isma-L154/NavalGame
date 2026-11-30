@@ -159,7 +159,7 @@ Repository: public, `main` protected by a ruleset (PR only, squash merge, linear
 ## 9. CI/CD
 
 - **CI** (`ci.yml`, on every pull request and called by the deploy workflow): `lint` (ruff, mypy), `test` (pytest), `semgrep`, `worker` (bundle + integration tests against `pywrangler dev`) and `e2e` (Playwright). These jobs are required status checks on `main`.
-- **CD** (`deploy.yml`, on push to `main`): re-runs CI, then deploys with `pywrangler deploy` from the `production` GitHub environment, which holds the Cloudflare API token secret.
+- **CD** (`deploy.yml`, on push to `main`): re-runs CI, then, when the app differs from the commit production serves, deploys with `pywrangler deploy` from the `production` GitHub environment, which holds the Cloudflare API token secret.
 - Dependabot PRs go through the same CI.
 
 ## 10. Testing
