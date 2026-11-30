@@ -82,14 +82,14 @@ No I/O and no Cloudflare imports.
 - `RoomCode`: six characters from `ABCDEFGHJKMNPQRSTUVWXYZ23456789` (no `0 O 1 I L`); generated with `secrets`.
 - `SeatToken`: `secrets.token_urlsafe(32)`; only the SHA-256 hash is stored; comparison with `hmac.compare_digest`.
 - `Room`: seats (nickname, token hash, connected flag), the `Game`, timestamps. Handles join (new seat, reconnect with token, reject when full), disconnect, rematch votes.
-- `RoomStore` protocol (`load() -> Room | None`, `save(room)`, `delete()`), with an in-memory implementation for tests.
+- `RoomStore` protocol (`load() -> Room | None` to change the room, `peek()` only to read it, `save(room)`, `delete()`), with an in-memory implementation for tests.
 - `Clock` protocol for time, so timeouts are testable.
 
 ### 4.4 `naval.worker` — Cloudflare adapters
 
 - `entry.py`: `WorkerEntrypoint` subclass. Routes `POST /api/rooms` and `GET /api/rooms/{code}/ws`, validates `Origin` against `ALLOWED_ORIGINS`, applies the Rate Limiting binding, forwards to the Durable Object. Everything else falls through to static assets.
 - `game_room.py`: `GameRoom(DurableObject)`. Accepts hibernatable WebSockets, stores the seat index in the socket attachment, parses messages via `naval.protocol`, applies them through `naval.rooms`, broadcasts per-seat views, schedules alarms.
-- `do_store.py`: `RoomStore` over Durable Object storage.
+- `do_store.py`: `RoomStore` over Durable Object storage. It keeps the last saved room in memory, so an event does not replay the game; hibernation drops it.
 - `headers.py`: security headers applied to Worker responses.
 
 ### 4.5 Frontend (`public/`)

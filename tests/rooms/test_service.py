@@ -20,8 +20,10 @@ from naval.rooms.room import (
     RECONNECT_GRACE_SECONDS,
     Room,
 )
-from naval.rooms.service import Delivery, InMemoryRoomStore, RoomService
+from naval.rooms.service import Delivery, InMemoryRoomStore, RoomService, RoomStore
+from naval.worker.do_store import DurableObjectRoomStore
 from tests.domain.fixtures import ROW_FLEET, fleet_cells
+from tests.worker.fakes import FakeStorage
 
 
 class FakeClock:
@@ -46,9 +48,13 @@ def clock() -> FakeClock:
     return FakeClock()
 
 
-@pytest.fixture
-async def service(clock: FakeClock) -> RoomService:
-    svc = RoomService(InMemoryRoomStore(), clock, coin_flip=lambda: 0)
+@pytest.fixture(params=["in_memory", "durable_object"])
+async def service(request: pytest.FixtureRequest, clock: FakeClock) -> RoomService:
+    # The Durable Object store keeps rooms in memory, so it must behave like one that does not.
+    store: RoomStore = InMemoryRoomStore()
+    if request.param == "durable_object":
+        store = DurableObjectRoomStore(FakeStorage())
+    svc = RoomService(store, clock, coin_flip=lambda: 0)
     assert await svc.create("ABCDEF")
     return svc
 
@@ -325,6 +331,55 @@ async def test_a_join_id_stops_reclaiming_once_the_seat_acts(service: RoomServic
     assert refused.to_requester == [error_message("waiting_for_opponent")]
     again = await service.handle(None, JoinMessage(type="join", nickname="Ana", join_id=join_id))
     assert again.bind_seat == 1
+
+
+async def test_a_refused_action_changes_nothing(service: RoomService) -> None:
+    join_id = "j" * 43
+    await service.handle(None, JoinMessage(type="join", nickname="Ana", join_id=join_id))
+    before = await service.deadline()
+    # Saves that the token arrived, then refuses the action.
+    await service.handle(0, PLACE)
+    assert await service.deadline() == before
+    joined = await service.handle(None, JoinMessage(type="join", nickname="Bo"))
+    assert _last_state(joined, 0)["fleet_placed"] == [False, False]
+
+
+async def test_a_room_changed_by_a_failing_action_is_not_kept(
+    clock: FakeClock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    svc = RoomService(DurableObjectRoomStore(FakeStorage()), clock, coin_flip=lambda: 0)
+    assert await svc.create("ABCDEF")
+    join_id = "j" * 43
+    await svc.handle(None, JoinMessage(type="join", nickname="Ana", join_id=join_id))
+    before = await svc.deadline()
+
+    def change_then_fail(room: Room, *_: object) -> None:
+        room.last_activity = clock.now() + 500
+        raise RuntimeError("bug in an action")
+
+    monkeypatch.setattr(svc, "_apply", change_then_fail)
+    # The first message of a seat saves the room before the action runs.
+    delivery = await svc.handle(0, PLACE)
+    assert delivery.to_requester == [error_message("internal_error")]
+    assert await svc.deadline() == before
+
+
+async def test_handling_a_message_reads_storage_only_after_hibernation(clock: FakeClock) -> None:
+    storage = FakeStorage()
+    svc = RoomService(DurableObjectRoomStore(storage), clock, coin_flip=lambda: 0)
+    assert await svc.create("ABCDEF")
+    await _two_players(svc)
+    reads = storage.reads
+    await svc.handle(0, PLACE)
+    await svc.deadline()
+    await svc.handle(1, PLACE)
+    await svc.deadline()
+    assert storage.reads == reads
+
+    woken = RoomService(DurableObjectRoomStore(storage), clock, coin_flip=lambda: 0)
+    await woken.handle(0, FireMessage(type="fire", row=0, col=0))
+    await woken.deadline()
+    assert storage.reads == reads + 1
 
 
 async def test_a_join_id_only_reclaims_for_the_same_nickname(service: RoomService) -> None:
