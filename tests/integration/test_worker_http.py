@@ -63,7 +63,7 @@ def test_sitemap_and_robots_are_served() -> None:
     status, headers, body = _get("/sitemap.xml")
     assert status == 200
     assert headers["Content-Type"].startswith("application/xml")
-    assert b"<loc>https://naval.cloudils.com/terms</loc>" in body
+    assert b"<loc>https://naval.cloudils.com/</loc>" in body
     status, headers, body = _get("/robots.txt")
     assert status == 200
     assert headers["Content-Type"].startswith("text/plain")
