@@ -30,8 +30,8 @@ def _sitemap_urls() -> list[str]:
     return [loc.text or "" for loc in root.findall("sm:url/sm:loc", SITEMAP_NS)]
 
 
-def test_sitemap_lists_every_public_page() -> None:
-    assert sorted(_sitemap_urls()) == sorted(PAGES)
+def test_sitemap_lists_the_game_without_the_terms() -> None:
+    assert _sitemap_urls() == [f"{ORIGIN}/"]
 
 
 def test_every_page_declares_its_canonical_url() -> None:
