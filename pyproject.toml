@@ -12,8 +12,8 @@ dependencies = [
     "pydantic==2.12.5",
     "pydantic-core==2.41.5",
     "typing-extensions==4.16.0",
-    "typing-inspection==0.4.4",
-    "workers-runtime-sdk==1.9.6",
+    "typing-inspection==0.4.5",
+    "workers-runtime-sdk==1.9.7",
 ]
 
 [dependency-groups]
